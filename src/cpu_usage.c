@@ -4,14 +4,29 @@
 #include <pdhmsg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <intrin.h> // For __cpuid intrinsic
 #include "../utils/argparse.h"
+
+static char *get_cpu_brand() {
+    int cpuInfo[4] = {0};
+    static char cpu_brand[49] = {0};
+
+    // Get the CPU brand string via __cpuid
+    __cpuid(cpuInfo, 0x80000002);
+    memcpy(cpu_brand, cpuInfo, sizeof(cpuInfo));
+    __cpuid(cpuInfo, 0x80000003);
+    memcpy(cpu_brand + 16, cpuInfo, sizeof(cpuInfo));
+    __cpuid(cpuInfo, 0x80000004);
+    memcpy(cpu_brand + 32, cpuInfo, sizeof(cpuInfo));
+
+    return cpu_brand;
+}
 
 // Usage information argparse 
 static const char *const usages[] = {
     "cpu_usage [options]",
     NULL,
 };
-
 
 int main(int argc, const char **argv) {
     // Argument parsing variables
@@ -30,6 +45,13 @@ int main(int argc, const char **argv) {
     argparse_init(&argparse, options, usages, 0);
     argparse_describe(&argparse, "A simple program to monitor CPU usage per core and average on Windows.", "");
     argc = argparse_parse(&argparse, argc, argv);
+
+    // Get CPU brand string
+    const char* cpu_name = get_cpu_brand();
+    if (cpu_name == NULL) {
+        printf("Error: Unable to retrieve CPU brand string.\n");
+        return 1;
+    }
 
     // 1. Get the number of processors on the system.
     SYSTEM_INFO sysInfo;
@@ -76,11 +98,9 @@ int main(int argc, const char **argv) {
     PdhCollectQueryData(query);
     
     // Clear the console out
-    system("cls");
+    system("cls"); // is this the best way to clear?
 
-    while (1) {
-        Sleep(sample_rate); // Wait for 1 second.
-        
+    while (1) {        
         if (PdhCollectQueryData(query) != ERROR_SUCCESS) {
             printf("Error: PdhCollectQueryData failed.\n");
             break;
@@ -89,7 +109,7 @@ int main(int argc, const char **argv) {
         // Move cursor to the top for a refreshing display.
         COORD coord = {0, 0};
         SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), coord);
-        printf("--- CPU USAGE --- (%d Cores) ---\n", numProcessors);
+        printf("--- %s --- (%d Cores) ---\n", cpu_name, numProcessors);
         
         PDH_FMT_COUNTERVALUE displayValue;
 
@@ -119,6 +139,7 @@ int main(int argc, const char **argv) {
             printf("---------------------------------------------\n");
             printf("Average Usage : %8.1f%%\n", displayValue.doubleValue);
         }
+        Sleep(sample_rate);
     }
 
     // 7. Clean up resources.
